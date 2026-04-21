@@ -9,7 +9,6 @@ src/visualnav-transformer/train/wandb/*
 src/visualnav-transformer/train/gnm_dataset/*
 *_test.yaml
 
-*.png
 *.jpg
 *.pth
 *.mp4
