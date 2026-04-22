@@ -103,7 +103,7 @@ On the desktop, source ROS2 so `rclpy` can create a node, then run the ranker:
 ```bash
 python src/nwm_source_code/nwm_ranker_node.py \
   --exp config/nwm_cdit_s.yaml \
-  --dataset recon \
+  --metric_waypoint_spacing 0.25 \
   --ckp 0100000
 ```
 
@@ -113,7 +113,7 @@ Example from inside the desktop workspace root:
 
 ```bash
 cd ~/desktop_ws/src/nwm_source_code
-python nwm_ranker_node.py --exp config/nwm_cdit_s.yaml --dataset recon --ckp 0100000
+python nwm_ranker_node.py --exp config/nwm_cdit_s.yaml --metric_waypoint_spacing 0.25 --ckp 0100000
 ```
 
 You may also want:
@@ -121,12 +121,13 @@ You may also want:
 ```bash
 python nwm_ranker_node.py \
   --exp config/nwm_cdit_s.yaml \
-  --dataset recon \
+  --metric_waypoint_spacing 0.25 \
   --ckp 0100000 \
   --no_compile
 ```
 
 Use `--no_compile` if startup time or debugging is more important than maximum runtime performance.
+Use `--metric_waypoint_spacing` to tune how incoming NoMaD metric actions are converted into NWM waypoint units. The current starting value is `0.25`.
 
 ## Networking Checklist
 

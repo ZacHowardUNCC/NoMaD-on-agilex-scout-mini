@@ -172,10 +172,20 @@ class OnlinePlanner:
         sigma = torch.tensor(PLAN_HYPERPARAMS[dataset_name]["var_scale"], dtype=torch.float32, device=self.device).unsqueeze(0)
         return mu, sigma
 
-    def _convert_xy_to_waypoint_units(self, xy, dataset_name, candidate_units):
+    def _resolve_metric_spacing(self, dataset_name=None, metric_waypoint_spacing=None):
+        if metric_waypoint_spacing is not None:
+            return float(metric_waypoint_spacing)
+        if dataset_name is not None:
+            return float(DATA_CONFIG[dataset_name]["metric_waypoint_spacing"])
+        raise ValueError("Either dataset_name or metric_waypoint_spacing must be provided for metric actions.")
+
+    def _convert_xy_to_waypoint_units(self, xy, dataset_name, candidate_units, metric_waypoint_spacing=None):
         xy = xy.to(self.device, dtype=torch.float32)
         if candidate_units == "metric":
-            metric_spacing = DATA_CONFIG[dataset_name]["metric_waypoint_spacing"]
+            metric_spacing = self._resolve_metric_spacing(
+                dataset_name=dataset_name,
+                metric_waypoint_spacing=metric_waypoint_spacing,
+            )
             return xy / metric_spacing
         if candidate_units == "waypoint":
             return xy
@@ -183,14 +193,26 @@ class OnlinePlanner:
             return xy
         raise ValueError(f"Unsupported candidate_units='{candidate_units}'.")
 
-    def prepare_candidate_deltas(self, candidate_actions, dataset_name, candidate_representation, candidate_units):
+    def prepare_candidate_deltas(
+        self,
+        candidate_actions,
+        dataset_name,
+        candidate_representation,
+        candidate_units,
+        metric_waypoint_spacing=None,
+    ):
         candidate_actions = candidate_actions.to(self.device, dtype=torch.float32)
 
         if candidate_representation == "waypoints" and candidate_units == "normalized":
             raise ValueError("Normalized XY values are only supported for per-step deltas, not cumulative waypoints.")
 
         if candidate_representation == "waypoints":
-            waypoint_xy = self._convert_xy_to_waypoint_units(candidate_actions[..., :2], dataset_name, candidate_units)
+            waypoint_xy = self._convert_xy_to_waypoint_units(
+                candidate_actions[..., :2],
+                dataset_name,
+                candidate_units,
+                metric_waypoint_spacing=metric_waypoint_spacing,
+            )
             delta_xy_unnorm = torch.cat((waypoint_xy[:, :1], waypoint_xy[:, 1:] - waypoint_xy[:, :-1]), dim=1)
             delta_xy = normalize_data(delta_xy_unnorm, self.action_stats)
             if candidate_actions.shape[-1] == 3:
@@ -203,7 +225,12 @@ class OnlinePlanner:
                 delta_xy = candidate_actions[..., :2]
                 delta_xy_unnorm = unnormalize_data(delta_xy, self.action_stats)
             else:
-                delta_xy_unnorm = self._convert_xy_to_waypoint_units(candidate_actions[..., :2], dataset_name, candidate_units)
+                delta_xy_unnorm = self._convert_xy_to_waypoint_units(
+                    candidate_actions[..., :2],
+                    dataset_name,
+                    candidate_units,
+                    metric_waypoint_spacing=metric_waypoint_spacing,
+                )
                 delta_xy = normalize_data(delta_xy_unnorm, self.action_stats)
 
             if candidate_actions.shape[-1] == 3:
@@ -218,7 +245,16 @@ class OnlinePlanner:
         return torch.cat((delta_xy, delta_yaw.to(delta_xy)), dim=-1)
 
     @torch.no_grad()
-    def rank_candidates(self, obs_image, goal_image, candidate_actions, dataset_name, candidate_representation, candidate_units):
+    def rank_candidates(
+        self,
+        obs_image,
+        goal_image,
+        candidate_actions,
+        dataset_name,
+        candidate_representation,
+        candidate_units,
+        metric_waypoint_spacing=None,
+    ):
         if obs_image.shape[0] != 1 or goal_image.shape[0] != 1:
             raise ValueError("Candidate ranking currently expects a single observation context and a single goal image.")
 
@@ -227,6 +263,7 @@ class OnlinePlanner:
             dataset_name,
             candidate_representation,
             candidate_units,
+            metric_waypoint_spacing=metric_waypoint_spacing,
         )
 
         if deltas.shape[1] % self.args.rollout_stride != 0:
@@ -355,7 +392,13 @@ def build_arg_parser():
     parser = argparse.ArgumentParser(description="Run one goal-conditioned planning step with NWM.")
     parser.add_argument("--exp", type=str, required=True, help="Experiment config file.")
     parser.add_argument("--ckp", type=str, default="0100000", help="Checkpoint name.")
-    parser.add_argument("--dataset", type=str, required=True, help="Dataset name for planning hyperparameters.")
+    parser.add_argument("--dataset", type=str, help="Dataset name for planning hyperparameters or metric-action scaling presets.")
+    parser.add_argument(
+        "--metric_waypoint_spacing",
+        type=float,
+        default=0.25,
+        help="Meters per NWM waypoint unit for candidate ranking when actions are provided in metric units.",
+    )
 
     input_group = parser.add_mutually_exclusive_group(required=True)
     input_group.add_argument("--context_images", type=str, help="Comma-separated list of context image paths.")
@@ -412,6 +455,7 @@ def main():
             args.dataset,
             args.candidate_representation,
             args.candidate_units,
+            metric_waypoint_spacing=args.metric_waypoint_spacing,
         )
 
         score_list = result["scores"].numpy().tolist()
@@ -451,6 +495,8 @@ def main():
                 json.dump(output, f, indent=2)
             print(f"Saved ranking summary to {args.dump_scores_json}")
     else:
+        if not args.dataset:
+            parser.error("--dataset is required when running NWM's internal planner.")
         result = planner.plan(obs_image, goal_image, args.dataset)
 
         next_action = result["next_action"].numpy()

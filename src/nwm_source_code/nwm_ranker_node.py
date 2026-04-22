@@ -89,7 +89,7 @@ class NwmRankerNode(Node):
         )
         self.get_logger().info(
             f"Ready. request_topic='{cli_args.request_topic}', result_topic='{cli_args.result_topic}', "
-            f"dataset='{cli_args.dataset}'"
+            f"metric_waypoint_spacing={cli_args.metric_waypoint_spacing:.4f} m"
         )
 
     def _publish_result(self, request_id: int, best_index: int):
@@ -118,9 +118,10 @@ class NwmRankerNode(Node):
                 obs_image=obs_image,
                 goal_image=goal_image,
                 candidate_actions=sampled_actions,
-                dataset_name=self.cli_args.dataset,
+                dataset_name=None,
                 candidate_representation="waypoints",
                 candidate_units="metric",
+                metric_waypoint_spacing=self.cli_args.metric_waypoint_spacing,
             )
             best_index = int(result["best_index"])
             self.get_logger().info(
@@ -139,7 +140,12 @@ class NwmRankerNode(Node):
 def build_arg_parser():
     parser = argparse.ArgumentParser(description="Rank NoMaD sampled actions with NWM over ROS2.")
     parser.add_argument("--exp", type=str, required=True, help="NWM experiment config file.")
-    parser.add_argument("--dataset", type=str, required=True, help="Dataset name for NWM planning hyperparameters.")
+    parser.add_argument(
+        "--metric_waypoint_spacing",
+        type=float,
+        default=0.25,
+        help="Meters per NWM waypoint unit for incoming candidate actions in metric units.",
+    )
     parser.add_argument("--ckp", type=str, default="0100000", help="Checkpoint name.")
     parser.add_argument("--num_repeat_eval", type=int, default=3, help="How many times to score each candidate.")
     parser.add_argument("--rollout_stride", type=int, default=1, help="Temporal stride for rollout.")
